@@ -7,7 +7,7 @@ from typing import List
 import requests
 import os
 
-DATABASE_URL = os.environ.get("DATABASE_URL")
+DATABASE_URL = os.getenv("DATABASE_URL")
 AIVEN_MYSQL_URL = os.environ.get("AIVEN_MYSQL_URL")
 GITHUB_F1_CALENDAR_URL = "https://raw.githubusercontent.com/armandosantangeli-ops/F1-data-commercial/refs/heads/main/Calendar.json"
 
