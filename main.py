@@ -94,7 +94,7 @@ def sincronizza_lega_api(lega_id: str, sport_nome: str):
     db = SessionLocal()
     # Determina l'URL corretto a seconda se sia uno sport motoristico o di squadra
     is_motorsport_sport = sport_nome in ["Formula 1", "MotoGP", "Superbike"]
-    url = "https://raw.githubusercontent.com/sportstimes/f1/refs/heads/main/_db/f1/2026.json" if is_motorsport_sport else f"https://api.the-odds-api.com/v4/sports/{lega_id}/events?apiKey=2b8a1b8b1266b3a7ffc144b36fb7ddcf"
+    url = "https://raw.githubusercontent.com/sportstimes/f1/refs/heads/main/_db/f1/2027.json" if is_motorsport_sport else f"https://api.the-odds-api.com/v4/sports/{lega_id}/events?apiKey=2b8a1b8b1266b3a7ffc144b36fb7ddcf"
     
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
