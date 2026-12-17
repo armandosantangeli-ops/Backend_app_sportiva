@@ -73,7 +73,7 @@ LEGHE_SUPPORTATE = {
         {"id": "tennis_atp_finals", "nome": "ATP"}
     ],
     "Boxe": [
-        {"id": "tennis_atp_finals", "nome": "ATP"}
+        {"id": "boxing_boxing", "nome": "BOXE"}
     ],
     "Formula 1": [
         {"id": "formula_1_2027", "nome": "Calendario F1 2027"}
