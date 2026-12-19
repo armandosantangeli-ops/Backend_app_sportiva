@@ -132,7 +132,7 @@ def sincronizza_lega_api(lega_id: str, sport_nome: str):
                             continue
                         
                         prefix = "".join(sport_nome.lower().split())
-                        ev_id = f"{prefix}_2026_round_{round_num}_{s_tipo}"
+                        ev_id = f"{prefix}_2027_round_{round_num}_{s_tipo}"
                         id_eventi_correnti.append(ev_id)
                         
                         s_time_str = str(s_time)
