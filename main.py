@@ -94,7 +94,7 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 def sincronizza_lega_api(lega_id: str, sport_nome: str):
     is_motorsport_sport = sport_nome in ["Formula 1", "MotoGP", "Superbike"]
     url = (
-        "https://githubusercontent.com"
+        "https://raw.githubusercontent.com/sportstimes/f1/refs/heads/main/_db/f1/2027.json"
         if is_motorsport_sport
         else f"https://the-odds-api.com{lega_id}/events?apiKey=2b8a1b8b1266b3a7ffc144b36fb7ddcf"
     )
