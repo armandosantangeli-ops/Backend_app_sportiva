@@ -122,7 +122,7 @@ def sincronizza_lega_api(lega_id: str, sport_nome: str):
                     sessions = e.get("sessions", {})
                     nomi_it = {
                         "fp1": "Prove Libere 1", "fp2": "Prove Libere 2", "fp3": "Prove Libere 3",
-                        "sprintqualifying": "Qualifiche Sprint", "sprint": "Gara Sprint",
+                        "sprintQualifying": "Qualifiche Sprint", "sprint": "Gara Sprint",
                         "qualifying": "Qualifiche", "gp": "gara"
                     }
                     try:
