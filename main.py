@@ -76,7 +76,7 @@ LEGHE_SUPPORTATE = {
         {"id": "boxing_boxing", "nome": "BOXE"}
     ],
     "Formula 1": [
-        {"id": "formula_1_2027", "nome": "Calendario F1 2027"}
+        {"id": "formula_1_2027", "nome": "F1 2027"}
     ]
 }
 
