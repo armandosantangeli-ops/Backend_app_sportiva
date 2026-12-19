@@ -274,7 +274,7 @@ def ottieni_eventi_filtrati(background_tasks: BackgroundTasks, squadre: List[str
     for sp, leghe in LEGHE_SUPPORTATE.items():
         for lg in leghe:
             cfg = db.query(AppConfig).filter(AppConfig.chiave == f"sync_{lg['id']}").first()
-            if not cfg or (datetime.now() - cfg.valore_datetime) > timedelta(hours=1):
+            if not cfg or (datetime.now() - cfg.valore_datetime) > timedelta(hours=0.1):
                 background_tasks.add_task(sincronizza_lega_api, lg['id'], sp)
                 
     # 1. Calcolo del momento temporale odierno
