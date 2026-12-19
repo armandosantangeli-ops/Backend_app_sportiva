@@ -96,7 +96,7 @@ def sincronizza_lega_api(lega_id: str, sport_nome: str):
     url = (
         "https://raw.githubusercontent.com/sportstimes/f1/refs/heads/main/_db/f1/2027.json"
         if is_motorsport_sport
-        else f"https://the-odds-api.com{lega_id}/events?apiKey=2b8a1b8b1266b3a7ffc144b36fb7ddcf"
+        else f"https://the-odds-api.com/v4/sports/{lega_id}/events?apiKey=2b8a1b8b1266b3a7ffc144b36fb7ddcf"
     )
     headers = {"User-Agent": "Mozilla/5.0"}
 
