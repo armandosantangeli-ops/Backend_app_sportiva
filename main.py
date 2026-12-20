@@ -10,7 +10,7 @@ import os
 DATABASE_URL = os.getenv("DATABASE_URL")
 AIVEN_MYSQL_URL = os.environ.get("AIVEN_MYSQL_URL")
 GITHUB_F1_CALENDAR_URL = "https://raw.githubusercontent.com/armandosantangeli-ops/F1-data-commercial/refs/heads/main/Calendar.json"
-
+ODDS_API_KEY = os.environ.get("ODDS_API_KEY")
 engine = create_engine(AIVEN_MYSQL_URL, pool_recycle=3600, pool_pre_ping=True, connect_args={"connect_timeout": 5})
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
@@ -96,7 +96,7 @@ def sincronizza_lega_api(lega_id: str, sport_nome: str):
     url = (
         "https://raw.githubusercontent.com/sportstimes/f1/refs/heads/main/_db/f1/2027.json"
         if is_motorsport_sport
-        else f"https://the-odds-api.com/v4/sports/{lega_id}/events?apiKey=2b8a1b8b1266b3a7ffc144b36fb7ddcf"
+        else f"https://the-odds-api.com/v4/sports/{lega_id}/events?apiKey={ODDS_API_KEY}"
     )
     headers = {"User-Agent": "Mozilla/5.0"}
 
