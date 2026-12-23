@@ -8,7 +8,7 @@ import requests
 import os
 
 DATABASE_URL = os.getenv("DATABASE_URL")
-AIVEN_MYSQL_URL = os.environ.get("TIDB_MYSQL_URL")
+TIDB_MYSQL_URL = os.environ.get("TIDB_MYSQL_URL")
 GITHUB_F1_CALENDAR_URL = "https://raw.githubusercontent.com/armandosantangeli-ops/F1-data-commercial/refs/heads/main/Calendar.json"
 ODDS_API_KEY = os.environ.get("ODDS_API_KEY")
 engine = create_engine(TIDB_MYSQL_URL,pool_recycle=3600,pool_pre_ping=True,connect_args={"connect_timeout": 10,"ssl": {"ca": "/etc/ssl/certs/ca-certificates.crt"}})
