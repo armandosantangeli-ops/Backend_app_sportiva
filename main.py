@@ -91,141 +91,156 @@ from sqlalchemy import text
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 
+import time
+
+# Evita che lo stesso sport venga sincronizzato 10 volte in parallelo
+SYNC_IN_CORSO = set()
+
 def sincronizza_lega_api(lega_id: str, sport_nome: str):
-    is_motorsport_sport = sport_nome in ["Formula 1", "MotoGP", "Superbike"]
-    url = (
-        "https://raw.githubusercontent.com/sportstimes/f1/refs/heads/main/_db/f1/2027.json"
-        if is_motorsport_sport
-        else f"https://the-odds-api.com/v4/sports/{lega_id}/events?apiKey={ODDS_API_KEY}"
-    )
-    headers = {"User-Agent": "Mozilla/5.0"}
-
-    # 1. PRIMA scarica i dati da internet SENZA tenere aperto il DB
-    try:
-        response = requests.get(url, headers=headers, timeout=15, verify=False)
-        if response.status_code != 200:
-            return
-        res = response.json()
-    except Exception as ex:
-        print(f"[ERRORE HTTP] {lega_id}: {ex}")
+    if lega_id in SYNC_IN_CORSO:
         return
+    SYNC_IN_CORSO.add(lega_id)
 
-    # 2. SOLO ORA apri il DB per salvare velocemente
-    db = SessionLocal()
     try:
-        id_eventi_correnti = []
-        if isinstance(res, (list, dict)):
-            eventi = res.get("races", []) if isinstance(res, dict) else res
+        is_motorsport_sport = sport_nome in ["Formula 1", "MotoGP", "Superbike"]
+        url = (
+            "https://githubusercontent.com"
+            if is_motorsport_sport
+            else f"https://the-odds-api.com{lega_id}/events?apiKey={ODDS_API_KEY}"
+        )
+        headers = {"User-Agent": "Mozilla/5.0"}
 
-            for e in eventi:
-                if is_motorsport_sport:
-                    sessions = e.get("sessions", {})
-                    nomi_it = {
-                        "fp1": "Prove Libere 1", "fp2": "Prove Libere 2", "fp3": "Prove Libere 3",
-                        "sprintQualifying": "Qualifiche Sprint", "sprint": "Gara Sprint",
-                        "qualifying": "Qualifiche", "gp": "gara"
-                    }
-                    try:
-                        round_num = int(e.get('round', 0))
-                    except Exception:
-                        round_num = 0
+        # Piccola pausa per non superare il rate limit di The Odds API
+        if not is_motorsport_sport:
+            time.sleep(0.4)
 
-                    for s_tipo, s_time in sessions.items():
-                        if not s_time or not isinstance(s_time, str) or "T" not in s_time:
+        try:
+            response = requests.get(url, headers=headers, timeout=15, verify=False)
+            if response.status_code != 200 or not response.text.strip():
+                print(f"[AVVISO API] {lega_id}: status={response.status_code}, body='{response.text[:100]}'")
+                return
+            res = response.json()
+        except Exception as ex:
+            print(f"[ERRORE HTTP] {lega_id}: {ex}")
+            return
+
+        db = SessionLocal()
+        try:
+            id_eventi_correnti = []
+            if isinstance(res, (list, dict)):
+                eventi = res.get("races", []) if isinstance(res, dict) else res
+
+                for e in eventi:
+                    if is_motorsport_sport:
+                        sessions = e.get("sessions", {})
+                        nomi_it = {
+                            "fp1": "Prove Libere 1", "fp2": "Prove Libere 2", "fp3": "Prove Libere 3",
+                            "sprintqualifying": "Qualifiche Sprint", "sprint": "Gara Sprint",
+                            "qualifying": "Qualifiche", "gp": "gara"
+                        }
+                        try:
+                            round_num = int(e.get('round', 0))
+                        except Exception:
+                            round_num = 0
+
+                        for s_tipo, s_time in sessions.items():
+                            if not s_time or not isinstance(s_time, str) or "T" not in s_time:
+                                continue
+
+                            prefix = "".join(sport_nome.lower().split())
+                            ev_id = f"{prefix}_2027_round_{round_num}_{s_tipo}"
+                            id_eventi_correnti.append(ev_id)
+
+                            parti_iso = str(s_time).split("T")
+                            data_ev, ora_ev = parti_iso[0], parti_iso[1].replace("Z", "")
+
+                            lbl = nomi_it.get(s_tipo, s_tipo.upper())
+                            gp_name = str(e.get('name', 'Unknown')).replace("Grand Prix", "").replace("GP", "").strip()
+                            gran_premio_str = f"GP {gp_name}"
+
+                            g = db.query(MotorsportEvent).filter(MotorsportEvent.evento_id == ev_id).first()
+                            if not g:
+                                db.add(MotorsportEvent(
+                                    evento_id=ev_id, sport=sport_nome, lega_id=str(lega_id).strip(),
+                                    round=round_num, gran_premio=gran_premio_str,
+                                    circuito=e.get('location', 'Unknown Circuit'),
+                                    localita=e.get('vagueName', 'Unknown City'),
+                                    nazione=gp_name, sessione_tipo=lbl, data_gara=data_ev, orario_gara=ora_ev
+                                ))
+                            else:
+                                g.gran_premio = gran_premio_str
+                                g.circuito = e.get('location', 'Unknown Circuit')
+                                g.localita = e.get('vagueName', 'Unknown City')
+                                g.nazione = gp_name
+                                g.sessione_tipo = lbl
+                                g.data_gara = data_ev
+                                g.orario_gara = ora_ev
+                    else:
+                        if not e.get("id") or not e.get("home_team") or not e.get("away_team"):
                             continue
 
-                        prefix = "".join(sport_nome.lower().split())
-                        ev_id = f"{prefix}_2027_round_{round_num}_{s_tipo}"
+                        ev_id = str(e["id"]).strip()
                         id_eventi_correnti.append(ev_id)
+                        data_raw = e.get("commence_time")
 
-                        parti_iso = str(s_time).split("T")
-                        data_ev, ora_ev = parti_iso[0], parti_iso[1].replace("Z", "")
+                        if data_raw and "T" in str(data_raw):
+                            parti_iso = str(data_raw).split("T")
+                            data_ev, ora_ev = parti_iso[0], parti_iso[1].replace("Z", "")
+                        else:
+                            data_ev, ora_ev = "0000-00-00", "00:00:00"
 
-                        lbl = nomi_it.get(s_tipo, s_tipo.upper())
-                        gp_name = str(e.get('name', 'Unknown')).replace("Grand Prix", "").replace("GP", "").strip()
-                        gran_premio_str = f"GP {gp_name}"
+                        MAPPA_SQUADRE = {
+                            "Atalanta BC": "Atalanta", "Inter Milan": "Inter",
+                            "AC Milan": "Milan", "AS Roma": "Roma", "Tottenham Hotspur": "Tottenham"
+                        }
+                        casa = MAPPA_SQUADRE.get(e['home_team'], e['home_team'])
+                        ospite = MAPPA_SQUADRE.get(e['away_team'], e['away_team'])
+                        part = f"{casa} vs {ospite}"
 
-                        g = db.query(MotorsportEvent).filter(MotorsportEvent.evento_id == ev_id).first()
-                        if not g:
-                            db.add(MotorsportEvent(
+                        match = db.query(Match).filter(Match.evento_id == ev_id).first()
+                        if not match:
+                            db.add(Match(
                                 evento_id=ev_id, sport=sport_nome, lega_id=str(lega_id).strip(),
-                                round=round_num, gran_premio=gran_premio_str,
-                                circuito=e.get('location', 'Unknown Circuit'),
-                                localita=e.get('vagueName', 'Unknown City'),
-                                nazione=gp_name, sessione_tipo=lbl, data_gara=data_ev, orario_gara=ora_ev
+                                partita=part, squadra_casa=casa, squadra_ospite=ospite,
+                                data=f"{data_ev}T{ora_ev}"
                             ))
                         else:
-                            g.gran_premio = gran_premio_str
-                            g.circuito = e.get('location', 'Unknown Circuit')
-                            g.localita = e.get('vagueName', 'Unknown City')
-                            g.nazione = gp_name
-                            g.sessione_tipo = lbl
-                            g.data_gara = data_ev
-                            g.orario_gara = ora_ev
-                else:
-                    if not e.get("id") or not e.get("home_team") or not e.get("away_team"):
-                        continue
+                            match.partita = part
+                            match.squadra_casa = casa
+                            match.squadra_ospite = ospite
+                            match.data = f"{data_ev}T{ora_ev}"
 
-                    ev_id = str(e["id"]).strip()
-                    id_eventi_correnti.append(ev_id)
-                    data_raw = e.get("commence_time")
+                db.commit()
 
-                    if data_raw and "T" in str(data_raw):
-                        parti_iso = str(data_raw).split("T")
-                        data_ev, ora_ev = parti_iso[0], parti_iso[1].replace("Z", "")
+                oggi = datetime.now().strftime("%Y-%m-%d")
+                if id_eventi_correnti:
+                    if is_motorsport_sport:
+                        db.query(MotorsportEvent).filter(
+                            MotorsportEvent.lega_id == str(lega_id).strip(),
+                            MotorsportEvent.data_gara < oggi,
+                            ~MotorsportEvent.evento_id.in_(id_eventi_correnti)
+                        ).delete(synchronize_session=False)
                     else:
-                        data_ev, ora_ev = "0000-00-00", "00:00:00"
+                        db.query(Match).filter(
+                            Match.lega_id == str(lega_id).strip(),
+                            Match.data < oggi,
+                            ~Match.evento_id.in_(id_eventi_correnti)
+                        ).delete(synchronize_session=False)
 
-                    MAPPA_SQUADRE = {
-                        "Atalanta BC": "Atalanta", "Inter Milan": "Inter",
-                        "AC Milan": "Milan", "AS Roma": "Roma", "Tottenham Hotspur": "Tottenham"
-                    }
-                    casa = MAPPA_SQUADRE.get(e['home_team'], e['home_team'])
-                    ospite = MAPPA_SQUADRE.get(e['away_team'], e['away_team'])
-                    part = f"{casa} vs {ospite}"
-
-                    match = db.query(Match).filter(Match.evento_id == ev_id).first()
-                    if not match:
-                        db.add(Match(
-                            evento_id=ev_id, sport=sport_nome, lega_id=str(lega_id).strip(),
-                            partita=part, squadra_casa=casa, squadra_ospite=ospite,
-                            data=f"{data_ev}T{ora_ev}"
-                        ))
-                    else:
-                        match.partita = part
-                        match.squadra_casa = casa
-                        match.squadra_ospite = ospite
-                        match.data = f"{data_ev}T{ora_ev}"
-
-            db.commit()
-
-            oggi = datetime.now().strftime("%Y-%m-%d")
-            if id_eventi_correnti:
-                if is_motorsport_sport:
-                    db.query(MotorsportEvent).filter(
-                        MotorsportEvent.lega_id == str(lega_id).strip(),
-                        MotorsportEvent.data_gara < oggi,
-                        ~MotorsportEvent.evento_id.in_(id_eventi_correnti)
-                    ).delete(synchronize_session=False)
-                else:
-                    db.query(Match).filter(
-                        Match.lega_id == str(lega_id).strip(),
-                        Match.data < oggi,
-                        ~Match.evento_id.in_(id_eventi_correnti)
-                    ).delete(synchronize_session=False)
-
-            db.execute(
-                text("INSERT INTO app_config_multisport (chiave, valore_datetime) VALUES (:k, :v) ON DUPLICATE KEY UPDATE valore_datetime = :v"),
-                {"k": f"sync_{lega_id}", "v": datetime.now()}
-            )
-            db.commit()
-            print(f"[OK] Sincronizzato: {sport_nome} ({lega_id})")
-
-    except Exception as ex:
-        db.rollback()
-        print(f"[ERRORE DB SINC] Fallito {lega_id}: {ex}")
+                db.execute(
+                    text("INSERT INTO app_config_multisport (chiave, valore_datetime) VALUES (:k, :v) ON DUPLICATE KEY UPDATE valore_datetime = :v"),
+                    {"k": f"sync_{lega_id}", "v": datetime.now()}
+                )
+                db.commit()
+                print(f"[OK] Sincronizzato: {sport_nome} ({lega_id})")
+        except Exception as ex:
+            db.rollback()
+            print(f"[ERRORE DB SINC] {lega_id}: {ex}")
+        finally:
+            db.close()
     finally:
-        db.close()
+        SYNC_IN_CORSO.discard(lega_id)
+
 
 @app.get("/api/opzioni-sport")
 def ottieni_sport_e_leghe():
