@@ -266,50 +266,69 @@ def ottieni_squadre_per_lega(lega_id: str):
     finally:
         db.close()
 
+# Cache in memoria per evitare query ripetute al DB (durata: 60 secondi)
+CACHE_EVENTI = {"timestamp": None, "dati": []}
+CACHE_DURATA_SECONDI = 60
+
 @app.get("/api/eventi-personalizzati")
 def ottieni_eventi_filtrati(background_tasks: BackgroundTasks, squadre: List[str] = Query(None)):
-    db = SessionLocal()
-    try:
-        motorsport_vuota = db.query(MotorsportEvent.id).first() is None
+    ora = datetime.now()
 
-        for sp, leghe in LEGHE_SUPPORTATE.items():
-            for lg in leghe:
-                cfg = db.query(AppConfig).filter(AppConfig.chiave == f"sync_{lg['id']}").first()
-                forza_sync = (sp == "Formula 1" and motorsport_vuota)
-                if forza_sync or not cfg or (datetime.now() - cfg.valore_datetime) > timedelta(minutes=6):
-                    background_tasks.add_task(sincronizza_lega_api, lg['id'], sp)
+    # 1. Se la cache è valida (meno di 60 secondi), filtra direttamente in memoria senza toccare il DB
+    if CACHE_EVENTI["timestamp"] and (ora - CACHE_EVENTI["timestamp"]).total_seconds() < CACHE_DURATA_SECONDI:
+        tutti_eventi = CACHE_EVENTI["dati"]
+    else:
+        db = SessionLocal()
+        try:
+            motorsport_vuota = db.query(MotorsportEvent.id).first() is None
 
-        oggi_str = datetime.now().strftime("%Y-%m-%d")
+            for sp, leghe in LEGHE_SUPPORTATE.items():
+                for lg in leghe:
+                    cfg = db.query(AppConfig).filter(AppConfig.chiave == f"sync_{lg['id']}").first()
+                    forza_sync = (sp == "Formula 1" and motorsport_vuota)
+                    if forza_sync or not cfg or (ora - cfg.valore_datetime) > timedelta(minutes=6):
+                        background_tasks.add_task(sincronizza_lega_api, lg['id'], sp)
 
-        q_match = db.query(Match).filter(Match.data >= oggi_str)
-        if squadre:
-            q_match = q_match.filter(Match.squadra_casa.in_(squadre) | Match.squadra_ospite.in_(squadre))
-        res_match = q_match.all()
+            oggi_str = ora.strftime("%Y-%m-%d")
+            res_match = db.query(Match).filter(Match.data >= oggi_str).all()
+            res_motor = db.query(MotorsportEvent).filter(MotorsportEvent.data_gara >= oggi_str).all()
+        finally:
+            db.close()
 
-        q_motor = db.query(MotorsportEvent).filter(MotorsportEvent.data_gara >= oggi_str)
-        if squadre:
-            q_motor = q_motor.filter(MotorsportEvent.gran_premio.in_(squadre))
-        res_motor = q_motor.all()
-    finally:
-        db.close()
+        output_f1 = [{
+            "evento_id": m.evento_id, "sport": m.sport, "lega_id": m.lega_id, "data": m.data_gara,
+            "evento_nome": f"{m.gran_premio}", "nome_gp_pulito": m.gran_premio,
+            "circuito": m.circuito, "localita": m.localita, "nazione": m.nazione,
+            "orario": m.orario_gara, "sessione_tipo": m.sessione_tipo, "is_motorsport": True
+        } for m in res_motor]
 
-    output_f1 = [{
-        "evento_id": m.evento_id, "sport": m.sport, "lega_id": m.lega_id, "data": m.data_gara,
-        "evento_nome": f"{m.gran_premio}", "nome_gp_pulito": m.gran_premio,
-        "circuito": m.circuito, "localita": m.localita, "nazione": m.nazione,
-        "orario": m.orario_gara, "sessione_tipo": m.sessione_tipo, "is_motorsport": True
-    } for m in res_motor]
+        output_team = [{
+            "evento_id": t.evento_id, "sport": t.sport, "lega_id": t.lega_id,
+            "data": t.data.split("T")[0] if "T" in str(t.data) else t.data,
+            "orario": t.data.split("T")[1] if "T" in str(t.data) else "00:00:00",
+            "squadra_casa": t.squadra_casa, "squadra_ospite": t.squadra_ospite,
+            "punti_casa": t.punti_casa, "punti_trasferta": t.punti_trasferta, "is_motorsport": False
+        } for t in res_match]
 
-    output_team = [{
-        "evento_id": t.evento_id, "sport": t.sport, "lega_id": t.lega_id,
-        "data": t.data.split("T")[0] if "T" in str(t.data) else t.data,
-        "orario": t.data.split("T")[1] if "T" in str(t.data) else "00:00:00",
-        "squadra_casa": t.squadra_casa, "squadra_ospite": t.squadra_ospite,
-        "punti_casa": t.punti_casa, "punti_trasferta": t.punti_trasferta, "is_motorsport": False
-    } for t in res_match]
+        tutti_eventi = sorted(output_f1 + output_team, key=lambda x: (x['data'], x.get('orario', '00:00:00')))
+        
+        # Salva tutti gli eventi in cache
+        CACHE_EVENTI["timestamp"] = ora
+        CACHE_EVENTI["dati"] = tutti_eventi
 
-    tutti_eventi = sorted(output_f1 + output_team, key=lambda x: (x['data'], x.get('orario', '00:00:00')))
-    return {"status": "success", "conteggio": len(tutti_eventi), "data": tutti_eventi}
+    # 2. Applica l'eventuale filtro squadre in memoria (istantaneo)
+    if squadre:
+        set_squadre = set(squadre)
+        filtrati = [
+            e for e in tutti_eventi
+            if (e["is_motorsport"] and e["nome_gp_pulito"] in set_squadre)
+            or (not e["is_motorsport"] and (e["squadra_casa"] in set_squadre or e["squadra_ospite"] in set_squadre))
+        ]
+    else:
+        filtrati = tutti_eventi
+
+    return {"status": "success", "conteggio": len(filtrati), "data": filtrati}
+
 
 
 
