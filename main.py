@@ -83,19 +83,17 @@ LEGHE_SUPPORTATE = {
 
 
 
+import threading
+import time
 import requests
 import urllib3
 from datetime import datetime
 from sqlalchemy import text
 
-# Disabilita i warning SSL per le chiamate con verify=False
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
-
-import time
-
-# Evita che lo stesso sport venga sincronizzato 10 volte in parallelo
 SYNC_IN_CORSO = set()
+API_LOCK = threading.Lock()
 
 def sincronizza_lega_api(lega_id: str, sport_nome: str):
     if lega_id in SYNC_IN_CORSO:
@@ -104,21 +102,26 @@ def sincronizza_lega_api(lega_id: str, sport_nome: str):
 
     try:
         is_motorsport_sport = sport_nome in ["Formula 1", "MotoGP", "Superbike"]
+
+        if not is_motorsport_sport and not ODDS_API_KEY:
+            print(f"[ERRORE CONFIG] ODDS_API_KEY mancante per {lega_id}")
+            return
+
         url = (
             "https://raw.githubusercontent.com/sportstimes/f1/refs/heads/main/_db/f1/2027.json"
             if is_motorsport_sport
-            else f"https://the-odds-api.com/v4/sports/{lega_id}/events?apiKey={ODDS_API_KEY}"
+            else f"https://api.the-odds-api.com/v4/sports/{lega_id}/events?apiKey={ODDS_API_KEY}"
         )
         headers = {"User-Agent": "Mozilla/5.0"}
 
-        # Piccola pausa per non superare il rate limit di The Odds API
-        if not is_motorsport_sport:
-            time.sleep(0.4)
-
         try:
-            response = requests.get(url, headers=headers, timeout=15, verify=False)
+            with API_LOCK:
+                if not is_motorsport_sport:
+                    time.sleep(0.5)
+                response = requests.get(url, headers=headers, timeout=15, verify=False)
+
             if response.status_code != 200 or not response.text.strip():
-                print(f"[AVVISO API] {lega_id}: status={response.status_code}, body='{response.text[:100]}'")
+                print(f"[AVVISO API] {lega_id}: status={response.status_code}, body='{response.text[:150]}'")
                 return
             res = response.json()
         except Exception as ex:
@@ -241,6 +244,7 @@ def sincronizza_lega_api(lega_id: str, sport_nome: str):
             db.close()
     finally:
         SYNC_IN_CORSO.discard(lega_id)
+
 
 
 @app.get("/api/opzioni-sport")
