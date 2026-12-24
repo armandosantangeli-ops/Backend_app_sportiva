@@ -251,20 +251,34 @@ def sincronizza_lega_api(lega_id: str, sport_nome: str):
 def ottieni_sport_e_leghe():
     return {"status": "success", "struttura_sport": LEGHE_SUPPORTATE}
 
+CACHE_SQUADRE = {}  # Dizionario: {lega_id: {"timestamp": datetime, "squadre": [...]}}
+
 @app.get("/api/squadre")
 def ottieni_squadre_per_lega(lega_id: str):
+    lega_id_clean = str(lega_id).strip()
+    ora = datetime.now()
+
+    # Restituisce dalla RAM se scaricata negli ultimi 5 minuti
+    if lega_id_clean in CACHE_SQUADRE:
+        entry = CACHE_SQUADRE[lega_id_clean]
+        if (ora - entry["timestamp"]).total_seconds() < 300:
+            return {"status": "success", "lega_id": lega_id_clean, "squadre": entry["squadre"]}
+
     db = SessionLocal()
     try:
-        if any(x in lega_id.lower() for x in ["formula", "motogp", "superbike", "motorsport"]):
-            gps = db.query(MotorsportEvent.gran_premio).filter(MotorsportEvent.lega_id == str(lega_id).strip()).distinct().all()
+        if any(x in lega_id_clean.lower() for x in ["formula", "motogp", "superbike", "motorsport"]):
+            gps = db.query(MotorsportEvent.gran_premio).filter(MotorsportEvent.lega_id == lega_id_clean).distinct().all()
             lista = sorted([g[0] for g in gps if g and g[0]])
         else:
-            case = db.query(Match.squadra_casa).filter(Match.lega_id == str(lega_id).strip()).distinct().all()
-            tras = db.query(Match.squadra_ospite).filter(Match.lega_id == str(lega_id).strip()).distinct().all()
+            case = db.query(Match.squadra_casa).filter(Match.lega_id == lega_id_clean).distinct().all()
+            tras = db.query(Match.squadra_ospite).filter(Match.lega_id == lega_id_clean).distinct().all()
             lista = sorted(list(set([t[0] for t in case + tras if t and t[0]])))
-        return {"status": "success", "lega_id": lega_id, "squadre": lista}
+
+        CACHE_SQUADRE[lega_id_clean] = {"timestamp": ora, "squadre": lista}
+        return {"status": "success", "lega_id": lega_id_clean, "squadre": lista}
     finally:
         db.close()
+
 
 # Cache in memoria per evitare query ripetute al DB (durata: 60 secondi)
 CACHE_EVENTI = {"timestamp": None, "dati": []}
